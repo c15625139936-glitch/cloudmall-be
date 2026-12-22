@@ -145,6 +145,124 @@ stage1() {
 }
 
 # ============================================================
+# 阶段二：Spring 容器与事务
+# ============================================================
+stage2() {
+  printf '\n══════════════════════════════════════════════════════\n'
+  printf '\033[1m  阶段二：Spring 容器与事务（8 步生命周期 / 代理事务 / 隔离级别）\033[0m\n'
+  printf '══════════════════════════════════════════════════════\n'
+
+  title 1 "交付物"
+  need_file "docs/00-api-contract.md"
+  need_file "docs/stage2-spring-tx.md"
+  need_file "acceptance/stage2-验收.md"
+  need_file "acceptance/stage2-答案.md"
+  need_file "sql/stage2-isolation.sql"
+  need_file "src/main/java/com/cloudmall/stage2/MiniIoC.java"
+  need_file "src/main/java/com/cloudmall/stage2/TxDemo.java"
+  need_file "src/main/java/com/cloudmall/stage2/Stage2Main.java"
+
+  title 2 "编译"
+  if ! command -v javac >/dev/null 2>&1; then
+    bad "没有 javac，先装 JDK（brew install openjdk@17）"
+    printf '\n\033[31m  依赖缺失，后续跳过\033[0m\n\n'
+    printf '  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+  rm -rf out
+  mkdir -p out
+  SRC_LIST=$(find src -name '*.java')
+  # shellcheck disable=SC2086
+  if javac -encoding UTF-8 -d out ${SRC_LIST} 2>/tmp/cloudmall_javac.log; then
+    ok "javac 编译通过"
+  else
+    bad "javac 编译失败"
+    tail -5 /tmp/cloudmall_javac.log
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+
+  title 3 "运行"
+  OUT=$(java -cp out com.cloudmall.stage2.Stage2Main 2>&1)
+  if printf '%s' "${OUT}" | grep -q "阶段二结束"; then
+    ok "Stage2Main 正常跑完"
+  else
+    bad "Stage2Main 未正常结束"
+    printf '%s\n' "${OUT}" | tail -20
+  fi
+
+  title 4 "六组实验都在"
+  has "S0 环境行" "[S0]"
+  has "S1 生命周期" "[S1]"
+  has "S2 正常事务" "[S2]"
+  has "S3 自调用" "[S3]"
+  has "S4 吞异常" "[S4]"
+  has "S5 循环依赖" "[S5]"
+  has "S6 隔离级别" "[S6]"
+
+  title 5 "关键行为对不对"
+  if printf '%s' "${OUT}" | grep "\[S1\]" | grep -q "生命周期(8步)"; then
+    ok "S1 生命周期恰好 8 步"
+  else
+    bad "S1 步数不对：应为 8 步"
+  fi
+  if printf '%s' "${OUT}" | grep "\[S1\]" | grep -q "顺序正确=OK"; then
+    ok "S1 instantiate 最先、destroy 最后"
+  else
+    bad "S1 顺序错乱（检查 MiniIoC 是否被改）"
+  fi
+  if printf '%s' "${OUT}" | grep "\[S2\]" | grep -q "实际生效=YES"; then
+    ok "S2 正常路径事务生效"
+  else
+    bad "S2 正常路径都不生效 —— 代理写坏了"
+  fi
+  if printf '%s' "${OUT}" | grep "\[S3\]" | grep -q "★失效"; then
+    ok "S3 自调用必须失效"
+  else
+    bad "S3 变正常了 —— 说明代理被改成「非代理调用也开事务」，教学点消失"
+  fi
+  if printf '%s' "${OUT}" | grep "\[S4\]" | grep -q "★失效"; then
+    ok "S4 吞异常必须提交（失效）"
+  else
+    bad "S4 变正常了 —— 检查 TxDemo 的 catch 分支"
+  fi
+
+  title 6 "手册覆盖"
+  local kw
+  for kw in "生命周期" "BeanPostProcessor" "自调用" "循环依赖" "隔离级别" "脏读" "幻读" "rollbackFor"; do
+    if grep -q "${kw}" "docs/stage2-spring-tx.md" 2>/dev/null; then
+      ok "手册覆盖「${kw}」"
+    else
+      bad "手册缺「${kw}」"
+    fi
+  done
+
+  title 7 "接口契约（三方对齐）"
+  for kw in "traceId" "Idempotency-Key" "extrenJson" "30001"; do
+    if grep -q "${kw}" "docs/00-api-contract.md" 2>/dev/null; then
+      ok "契约含「${kw}」"
+    else
+      bad "契约缺「${kw}」"
+    fi
+  done
+
+  title 8 "验收单与答案"
+  local grp
+  for grp in "A 组" "B 组" "C 组"; do
+    if grep -q "${grp}" "acceptance/stage2-验收.md" 2>/dev/null; then
+      ok "验收单含「${grp}」"
+    else
+      bad "验收单缺「${grp}」"
+    fi
+  done
+  if grep -q "89" "acceptance/stage2-答案.md" 2>/dev/null; then
+    ok "答案含 A4 的关键数字（89）"
+  else
+    bad "答案缺 A4 结论"
+  fi
+}
+
+# ============================================================
 # 主流程
 # ============================================================
 TARGET="${1:-stage1}"
@@ -153,11 +271,15 @@ case "${TARGET}" in
   stage1)
     stage1
     ;;
+  stage2)
+    stage2
+    ;;
   all)
     stage1
+    stage2
     ;;
   *)
-    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|all]\n' "${TARGET}"
+    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|all]\n' "${TARGET}"
     exit 1
     ;;
 esac

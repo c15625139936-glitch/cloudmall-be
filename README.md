@@ -23,6 +23,14 @@
 
 **本仓库的验收单，题目会直接引用 PM 侧的轮次（M13 拼团 / M14 CPS / M15 对账）**——你在 PM 侧算过的数，在这里要能被代码复现一遍。
 
+### 三方对齐：还有前端这一层
+
+这套业务不止 PM 和后端两方。前端认证课件（小程序 TARO / WEB 管理端 React）定义了**前端要什么字段、怎么调**，后端必须按同一份契约实现，否则联调阶段天天返工。
+
+→ **`docs/00-api-contract.md` 是三方唯一凭据**：统一响应体（含 `traceId`）、错误码分段（`30001` 库存不足…）、幂等（`Idempotency-Key`）、小程序四条链路（定店→初始化→加购→下单）对应的 11 个接口、管理端 9 个接口、装修 `pageContentVO.extrenJson` 的扩展规则。
+
+其中一条最容易被后端卡住：**装修每加一个配置项就要后端发版，装修系统就没法用**。所以契约规定 `extrenJson` 后端只校验"合法 JSON + ≤64KB"，**不解析、不索引、原样透传** —— 这是"后端给前端让路"的具体写法，代价是它没法用 SQL 统计。
+
 ---
 
 ## 二、六阶段进度
@@ -30,7 +38,7 @@
 | 阶段 | 内容 | 对应课件 | 花费 | 状态 |
 |---|---|---|---|---|
 | 一 | 并发与线程池：超卖复现 / CAS / 全局锁 vs 分段锁 / 线程池四步 / 拼团名额守恒 | 1.1 基础知识 | **0 元** | ✅ 已交付 |
-| 二 | Spring 容器与事务：Bean 生命周期 8 步日志 / `@Transactional` 四种失效 / 隔离级别两会话实测（脏读·不可重复读·幻读） | 1.1 + 1.2 框架知识 | 0 元 | ⏳ 待开 |
+| 二 | Spring 容器与事务：mini-IoC 跑出 Bean 生命周期 8 步 / 事务代理证明自调用与吞异常两种失效 / 隔离级别四组两会话实测（脏读·不可重复读·幻读·串行化） | 1.1 生命周期 + 事务与隔离级别 | **0 元** | ✅ 已交付 |
 | 三 | 商品域 + 三层库存：SPU/SKU、销售库存/中央库存/仓库库存、预占→扣减→释放、超卖与超时不释放 | 2.2 商品域 / 库存管理 | 0 元 | ⏳ |
 | 四 | 交易·资金·履约·促销：下单幂等、支付回调重放、分账与手续费、履约四模式路由、促销三模型（Action/Condition/Scope）+ 拼团 + CPS 三快照 | 2.2 交易域/资金域/履约域/促销模型 | 0 元 | ⏳ |
 | 五 | 微服务骨架：mini-Eureka（注册/30s 续约/90s 剔除/自我保护）+ 熔断器三态（关闭/打开/半开 + fallback） | 1.1 Eureka / Hystrix | 0 元 | ⏳ |
@@ -61,10 +69,14 @@ git clone https://github.com/c15625139936-glitch/cloudmall-be.git
 cd cloudmall-be
 
 # 阶段一：编译 + 跑完 12 行实验
-bash scripts/run.sh
+bash scripts/run.sh stage1
 
-# 阶段一自动校验（40 项）
-bash scripts/verify.sh stage1
+# 阶段二：mini-IoC 8 步 + 事务代理 + 隔离级别清单
+bash scripts/run.sh stage2
+
+# 一键跑全部 + 自动校验（37/38 项分组，all 共 76 项）
+bash scripts/run.sh all
+bash scripts/verify.sh all
 ```
 
 **零依赖**：阶段一只用 JDK 标准库，不需要 Maven、不需要 Spring、不需要数据库。`javac` + `java` 两条命令就够。
@@ -76,18 +88,27 @@ bash scripts/verify.sh stage1
 ```
 cloudmall-be/
 ├── docs/
-│   └── stage1-concurrency.md      # 阶段一：并发与线程池（含全部实测数字与原理）
-├── src/main/java/com/cloudmall/stage1/
-│   ├── SkuStock.java              # 四种库存实现：朴素 / 放大窗口 / CAS / 全局锁 / 分段锁
-│   ├── Seckill.java               # 压测驱动（CountDownLatch 同时起跑）
-│   ├── ThreadPoolLab.java         # 线程池四步 → 18/82
-│   ├── GroupBuy.java              # 拼团名额 CAS + 关团 vs 成团
-│   └── Main.java                  # 跑完 E0–E7，打印固定格式结果行
+│   ├── 00-api-contract.md         # ★ 三方接口契约（PM / 前端 / 后端唯一凭据）
+│   ├── stage1-concurrency.md      # 阶段一：并发与线程池（含全部实测数字与原理）
+│   └── stage2-spring-tx.md        # 阶段二：容器 8 步 / 代理事务 / 隔离级别四组实测
+├── src/main/java/com/cloudmall/
+│   ├── stage1/
+│   │   ├── SkuStock.java          # 四种库存实现：朴素 / 放大窗口 / CAS / 全局锁 / 分段锁
+│   │   ├── Seckill.java           # 压测驱动（CountDownLatch 同时起跑）
+│   │   ├── ThreadPoolLab.java     # 线程池四步 → 18/82
+│   │   ├── GroupBuy.java          # 拼团名额 CAS + 关团 vs 成团
+│   │   └── Main.java              # 跑完 E0–E7，打印固定格式结果行
+│   └── stage2/
+│       ├── MiniIoC.java           # 120 行容器：8 步生命周期 + BPP + 依赖注入
+│       ├── TxDemo.java            # 动态代理演示事务边界（正常/自调用/吞异常）
+│       └── Stage2Main.java        # 跑完 S0–S6
+├── sql/
+│   └── stage2-isolation.sql       # 隔离级别实验的建库建表（四组实验看手册 §8）
 ├── acceptance/
-│   ├── stage1-验收.md              # 阶段一验收单（留空，你填）
-│   └── stage1-答案.md              # 阶段一答案（写完再看）
+│   ├── stage1-验收.md  stage1-答案.md
+│   └── stage2-验收.md  stage2-答案.md
 ├── scripts/
-│   ├── run.sh                     # 一键编译 + 运行
+│   ├── run.sh                     # 一键编译 + 运行（stage1|stage2|all）
 │   └── verify.sh                  # 自动校验（bash 3.2 兼容）
 └── README.md
 ```

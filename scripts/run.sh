@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================
 # cloudmall-be 一键运行
-#   用法： bash scripts/run.sh
+#   用法： bash scripts/run.sh [stage1|stage2|all]
 # 兼容 macOS 自带 bash 3.2：不用关联数组、不用 mapfile、不用 ${var,,}
 # ============================================================
 set -u
@@ -27,4 +27,22 @@ SRC_LIST=$(find src -name '*.java')
 # shellcheck disable=SC2086
 javac -encoding UTF-8 -d out ${SRC_LIST} || { printf '\033[31m编译失败\033[0m\n'; exit 1; }
 
-java -cp out com.cloudmall.stage1.Main
+TARGET="${1:-stage1}"
+
+case "${TARGET}" in
+  stage1)
+    java -cp out com.cloudmall.stage1.Main
+    ;;
+  stage2)
+    java -cp out com.cloudmall.stage2.Stage2Main
+    ;;
+  all)
+    java -cp out com.cloudmall.stage1.Main
+    printf '\n'
+    java -cp out com.cloudmall.stage2.Stage2Main
+    ;;
+  *)
+    printf '未知参数: %s\n用法: bash scripts/run.sh [stage1|stage2|all]\n' "${TARGET}"
+    exit 1
+    ;;
+esac
