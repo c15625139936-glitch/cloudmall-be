@@ -45,7 +45,17 @@ FROM seq;
 
 ANALYZE TABLE order_t;
 
-SELECT '① 建表完成' AS check_name, COUNT(*) AS rows_total FROM order_t;
+-- order_t2：同样 2 万行，但只有一个单列索引 (created_at)。
+-- 为什么要两张表：失效 2（函数包裹）必须在「created_at 有索引」的列上演示，
+-- 而失效 3（最左前缀）必须在「created_at 没有独立索引」的表上演示，两者不能共用一张表。
+CREATE TABLE order_t2 LIKE order_t;
+ALTER TABLE order_t2 DROP INDEX idx_uid_created;
+ALTER TABLE order_t2 ADD KEY idx_created (created_at);
+INSERT INTO order_t2 SELECT * FROM order_t;
+ANALYZE TABLE order_t2;
+
+SELECT '① 建表完成' AS check_name, COUNT(*) AS rows_t1 FROM order_t;
+SELECT '① 建表完成' AS check_name, COUNT(*) AS rows_t2 FROM order_t2;
 
 
 -- ============================================================
@@ -58,15 +68,17 @@ EXPLAIN SELECT id, amount FROM order_t WHERE order_no = 12345;
 -- 好：传字符串 → ref
 EXPLAIN SELECT id, amount FROM order_t WHERE order_no = 'O00012345';
 
-SELECT '========== 失效 2：函数包裹列 ==========' AS title;
--- 坏：DATE(created_at) 让列失去可比性 → ALL
-EXPLAIN SELECT id FROM order_t WHERE DATE(created_at) = '2026-03-01';
--- 好：改成范围 → range
-EXPLAIN SELECT id FROM order_t WHERE created_at >= '2026-03-01 00:00:00'
-                                 AND created_at <  '2026-03-02 00:00:00';
+SELECT '========== 失效 2：函数包裹列（在 order_t2 上，created_at 有单列索引） ==========' AS title;
+-- 坏：DATE(created_at) 让列失去可比性 → 无法定位，只能扫全部
+EXPLAIN SELECT id FROM order_t2 WHERE DATE(created_at) = '2026-03-01';
+-- 好：改成范围 → range，rows 掉到几十
+EXPLAIN SELECT id FROM order_t2 WHERE created_at >= '2026-03-01 00:00:00'
+                                  AND created_at <  '2026-03-02 00:00:00';
 
-SELECT '========== 失效 3：不满足最左前缀 ==========' AS title;
--- 复合索引是 (uid, created_at)，跳过 uid 直接用 created_at → ALL
+SELECT '========== 失效 3：不满足最左前缀（在 order_t 上，只有复合索引） ==========' AS title;
+-- 复合索引是 (uid, created_at)，跳过 uid 直接用 created_at → 无法定位：
+-- 如果查询列全在索引里，MySQL 会用 type=index（扫整个索引）；
+-- 否则就是 type=ALL（扫整张表）。两种都是"全量"，看 rows 就知道
 EXPLAIN SELECT id FROM order_t WHERE created_at > '2026-06-01 00:00:00';
 -- 带上最左列 → range
 EXPLAIN SELECT id FROM order_t WHERE uid = 42 AND created_at > '2026-06-01 00:00:00';
@@ -143,8 +155,10 @@ FROM (
 ) t;
 
 -- 单分片查询：算号 → 只打一张表
-SELECT '④ 按 uid 路由（uid=123456 → order_00）' AS check_name, COUNT(*) AS rows_hit
-FROM order_00 WHERE uid = 123456;
+-- uid 用的是数据里真实存在的 42（42 % 16 = 10 → order_10），
+-- 别用 123456：造数范围是 0..4999，查一个不存在的 uid 永远是 0 行，看不出路由对不对
+SELECT '④ 按 uid 路由（uid=42 → order_10）' AS check_name, COUNT(*) AS rows_hit
+FROM order_10 WHERE uid = 42;
 
 
 -- ============================================================
