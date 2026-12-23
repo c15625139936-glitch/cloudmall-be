@@ -393,6 +393,131 @@ stage3() {
 }
 
 # ============================================================
+# 阶段四：交易·资金·履约·促销
+# ============================================================
+stage4() {
+  printf '\n══════════════════════════════════════════════════════\n'
+  printf '\033[1m  阶段四：交易·资金·履约·促销（幂等 / 回调重放 / 状态机 / 分账 / 履约路由 / 促销三模型）\033[0m\n'
+  printf '══════════════════════════════════════════════════════\n'
+
+  title 1 "交付物"
+  need_file "docs/stage4-trade-fund-fulfill-promo.md"
+  need_file "acceptance/stage4-验收.md"
+  need_file "acceptance/stage4-答案.md"
+  need_file "src/main/java/com/cloudmall/stage4/OrderFlow.java"
+  need_file "src/main/java/com/cloudmall/stage4/Settle.java"
+  need_file "src/main/java/com/cloudmall/stage4/FulfillmentRouter.java"
+  need_file "src/main/java/com/cloudmall/stage4/Promotion.java"
+  need_file "src/main/java/com/cloudmall/stage4/Stage4Main.java"
+
+  title 2 "编译"
+  if ! command -v javac >/dev/null 2>&1; then
+    bad "没有 javac，先装 JDK（brew install openjdk@17）"
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+  rm -rf out
+  mkdir -p out
+  SRC_LIST=$(find src -name '*.java')
+  # shellcheck disable=SC2086
+  if javac -encoding UTF-8 -d out ${SRC_LIST} 2>/tmp/cloudmall_javac.log; then
+    ok "javac 编译通过"
+  else
+    bad "javac 编译失败"
+    tail -5 /tmp/cloudmall_javac.log
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+
+  title 3 "运行"
+  OUT=$(java -cp out com.cloudmall.stage4.Stage4Main 2>&1)
+  if printf '%s' "${OUT}" | grep -q "阶段四结束"; then
+    ok "Stage4Main 正常跑完"
+  else
+    bad "Stage4Main 未正常结束"
+    printf '%s\n' "${OUT}" | tail -20
+  fi
+
+  title 4 "实验行都在"
+  has "P0 环境行" "[P0]"
+  has "P1 幂等提交" "[P1]"
+  has "P2 回调重放" "[P2]"
+  has "P3 状态机" "[P3]"
+  has "P4 分账三快照" "[P4]"
+  has "P5 拼团口径" "[P5]"
+  has "P6 履约路由" "[P6]"
+  has "P7 促销 Scope" "[P7]"
+  has "P8 促销分摊" "[P8]"
+
+  title 5 "关键数字对不对"
+  if printf '%s' "${OUT}" | grep "\[P1\]" | grep -q "实际创建=1"; then
+    ok "P1 同一幂等键只建 1 张订单"
+  else
+    bad "P1 建了多张订单 —— 幂等失效"
+  fi
+  if printf '%s' "${OUT}" | grep "\[P2\]" | grep -q "入账次数=1 余额=7400分"; then
+    ok "P2 回调 5 次只入账 1 次，余额 7400"
+  else
+    bad "P2 重复入账 —— 回调重放没挡住"
+  fi
+  if printf '%s' "${OUT}" | grep "\[P3\]" | grep -q "\-> OK"; then
+    ok "P3 合法迁移通过 + 非法 3 条全拒"
+  else
+    bad "P3 状态机有漏 —— 非法迁移被放过"
+  fi
+  if printf '%s' "${OUT}" | grep "\[P4\]" | grep -q "净=195 勾稽=OK"; then
+    ok "P4 分账净额 195（295-100）"
+  else
+    bad "P4 分账净额不对"
+  fi
+  if printf '%s' "${OUT}" | grep "\[P5\]" | grep -q "3\*(5900+1500)=22200"; then
+    ok "P5 拼团 3*(59+15)=222"
+  else
+    bad "P5 拼团口径不对（漏乘运费？）"
+  fi
+  if printf '%s' "${OUT}" | grep "\[P6\]" | grep -q "路由正确=OK"; then
+    ok "P6 四模式齐全 + 无货拒单"
+  else
+    bad "P6 履约路由有误"
+  fi
+  if printf '%s' "${OUT}" | grep "\[P7\]" | grep -q "参与=5900 命中=NO"; then
+    ok "P7 参与金额 5900、不命中（Scope 排除特价）"
+  else
+    bad "P7 参与金额不对 —— 特价商品被算进门槛了"
+  fi
+  if printf '%s' "${OUT}" | grep "\[P8\]" | grep -q "分摊守恒=OK"; then
+    ok "P8 分摊合计 == 优惠（最大余数法）"
+  else
+    bad "P8 分摊不平 —— 差一分也是资损"
+  fi
+
+  title 6 "手册覆盖"
+  local kw
+  for kw in "幂等" "回调重放" "状态机" "三快照" "分账" "履约四模式" "Scope" "Condition" "Action" "分摊"; do
+    if grep -q "${kw}" "docs/stage4-trade-fund-fulfill-promo.md" 2>/dev/null; then
+      ok "手册覆盖「${kw}」"
+    else
+      bad "手册缺「${kw}」"
+    fi
+  done
+
+  title 7 "验收单与答案"
+  local grp
+  for grp in "A 组" "B 组" "C 组"; do
+    if grep -q "${grp}" "acceptance/stage4-验收.md" 2>/dev/null; then
+      ok "验收单含「${grp}」"
+    else
+      bad "验收单缺「${grp}」"
+    fi
+  done
+  if grep -q "776" "acceptance/stage4-答案.md" 2>/dev/null; then
+    ok "答案含 A5 分摊（776 / 724）"
+  else
+    bad "答案缺 A5 分摊结论"
+  fi
+}
+
+# ============================================================
 # 主流程
 # ============================================================
 TARGET="${1:-stage1}"
@@ -407,13 +532,17 @@ case "${TARGET}" in
   stage3)
     stage3
     ;;
+  stage4)
+    stage4
+    ;;
   all)
     stage1
     stage2
     stage3
+    stage4
     ;;
   *)
-    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|stage3|all]\n' "${TARGET}"
+    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|stage3|stage4|all]\n' "${TARGET}"
     exit 1
     ;;
 esac

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================
 # cloudmall-be 一键运行
-#   用法： bash scripts/run.sh [stage1|stage2|stage3|all]
+#   用法： bash scripts/run.sh [stage1|stage2|stage3|stage4|all]
 # 兼容 macOS 自带 bash 3.2：不用关联数组、不用 mapfile、不用 ${var,,}
 # ============================================================
 set -u
@@ -39,15 +39,20 @@ case "${TARGET}" in
   stage3)
     java -cp out com.cloudmall.stage3.Stage3Main
     ;;
+  stage4)
+    java -cp out com.cloudmall.stage4.Stage4Main
+    ;;
   all)
     java -cp out com.cloudmall.stage1.Main
     printf '\n'
     java -cp out com.cloudmall.stage2.Stage2Main
     printf '\n'
     java -cp out com.cloudmall.stage3.Stage3Main
+    printf '\n'
+    java -cp out com.cloudmall.stage4.Stage4Main
     ;;
   *)
-    printf '未知参数: %s\n用法: bash scripts/run.sh [stage1|stage2|stage3|all]\n' "${TARGET}"
+    printf '未知参数: %s\n用法: bash scripts/run.sh [stage1|stage2|stage3|stage4|all]\n' "${TARGET}"
     exit 1
     ;;
 esac

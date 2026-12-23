@@ -40,7 +40,7 @@
 | 一 | 并发与线程池：超卖复现 / CAS / 全局锁 vs 分段锁 / 线程池四步 / 拼团名额守恒 | 1.1 基础知识 | **0 元** | ✅ 已交付 |
 | 二 | Spring 容器与事务：mini-IoC 跑出 Bean 生命周期 8 步 / 事务代理证明自调用与吞异常两种失效 / 隔离级别四组两会话实测（脏读·不可重复读·幻读·串行化） | 1.1 生命周期 + 事务与隔离级别 | **0 元** | ✅ 已交付 |
 | 三 | 商品域 + 三层库存：SPU/SKU、销售/中央/仓库库存、预占→扣减→释放、幽灵占用与 TTL 扫描、并发预占、调拨、四条对账 SQL | 2.2 商品域 / 库存管理 | **0 元** | ✅ 已交付 |
-| 四 | 交易·资金·履约·促销：下单幂等、支付回调重放、分账与手续费、履约四模式路由、促销三模型（Action/Condition/Scope）+ 拼团 + CPS 三快照 | 2.2 交易域/资金域/履约域/促销模型 | 0 元 | ⏳ |
+| 四 | 交易·资金·履约·促销：幂等提交、支付回调重放、订单状态机（白名单）、分账三快照、拼团口径 222、履约四模式路由、促销 Action/Condition/Scope + 最大余数法分摊 | 2.2 交易域/资金域/履约域/促销模型 | **0 元** | ✅ 已交付 |
 | 五 | 微服务骨架：mini-Eureka（注册/30s 续约/90s 剔除/自我保护）+ 熔断器三态（关闭/打开/半开 + fallback） | 1.1 Eureka / Hystrix | 0 元 | ⏳ |
 | 六 | 工程实践：Git 分支策略实操（feature/release/hotfix）、P3C + CheckStyle 门禁、JVM 参数与 GC 日志、EXPLAIN 索引失效、uid%16 分表 + 雪花 ID；毕业＝把 PM 侧 28 条断言跑成后端集成测试 | 3.1–3.3 | 0 元 | ⏳ |
 
@@ -77,7 +77,10 @@ bash scripts/run.sh stage2
 # 阶段三：三层库存（预占/扣减/释放、幽灵占用、并发预占、调拨）
 bash scripts/run.sh stage3
 
-# 一键跑全部 + 自动校验（阶段一 39 / 阶段二 38 / 阶段三 45，all 共 122 项）
+# 阶段四：幂等/回调重放/状态机/分账/履约路由/促销三模型
+bash scripts/run.sh stage4
+
+# 一键跑全部 + 自动校验（阶段一 39 / 二 38 / 三 45 / 四 41，all 共 163 项）
 bash scripts/run.sh all
 bash scripts/verify.sh all
 ```
@@ -94,7 +97,8 @@ cloudmall-be/
 │   ├── 00-api-contract.md         # ★ 三方接口契约（PM / 前端 / 后端唯一凭据）
 │   ├── stage1-concurrency.md      # 阶段一：并发与线程池（含全部实测数字与原理）
 │   ├── stage2-spring-tx.md        # 阶段二：容器 8 步 / 代理事务 / 隔离级别四组实测
-│   └── stage3-product-stock.md    # 阶段三：SPU/SKU / 三层库存 / 两条不变量 / 幽灵占用
+│   ├── stage3-product-stock.md    # 阶段三：SPU/SKU / 三层库存 / 两条不变量 / 幽灵占用
+│   └── stage4-trade-fund-fulfill-promo.md  # 阶段四：幂等 / 状态机 / 分账 / 履约 / 促销
 ├── src/main/java/com/cloudmall/
 │   ├── stage1/
 │   │   ├── SkuStock.java          # 四种库存实现：朴素 / 放大窗口 / CAS / 全局锁 / 分段锁
@@ -106,17 +110,24 @@ cloudmall-be/
 │   │   ├── MiniIoC.java           # 120 行容器：8 步生命周期 + BPP + 依赖注入
 │   │   ├── TxDemo.java            # 动态代理演示事务边界（正常/自调用/吞异常）
 │   │   └── Stage2Main.java        # 跑完 S0–S6
-│   └── stage3/
-│       ├── Sku.java               # SPU/SKU：库存与价格挂在 SKU
-│       ├── StockLedger.java       # 三层账本：reserve/deduct/release/transfer + 两条不变量
-│       └── Stage3Main.java        # 跑完 T0–T9
+│   ├── stage3/
+│   │   ├── Sku.java               # SPU/SKU：库存与价格挂在 SKU
+│   │   ├── StockLedger.java       # 三层账本：reserve/deduct/release/transfer + 两条不变量
+│   │   └── Stage3Main.java        # 跑完 T0–T9
+│   └── stage4/
+│       ├── OrderFlow.java         # 幂等提交 + 回调重放 + 状态机白名单
+│       ├── Settle.java            # 分账三快照 + 退货冲回 + 拼团口径
+│       ├── FulfillmentRouter.java # 履约四模式（由近到远逐级退化）
+│       ├── Promotion.java         # Action/Condition/Scope + 最大余数法分摊
+│       └── Stage4Main.java        # 跑完 P0–P8
 ├── sql/
 │   ├── stage2-isolation.sql       # 隔离级别实验的建库建表（四组实验看手册 §8）
 │   └── stage3-stock.sql           # 三层库存表 + 四条对账 SQL（故意造了两条坏数据）
 ├── acceptance/
 │   ├── stage1-验收.md  stage1-答案.md
 │   ├── stage2-验收.md  stage2-答案.md
-│   └── stage3-验收.md  stage3-答案.md
+│   ├── stage3-验收.md  stage3-答案.md
+│   └── stage4-验收.md  stage4-答案.md
 ├── scripts/
 │   ├── run.sh                     # 一键编译 + 运行（stage1|stage2|all）
 │   └── verify.sh                  # 自动校验（bash 3.2 兼容）
