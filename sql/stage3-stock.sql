@@ -81,7 +81,7 @@ SELECT '② 可售≠中央-预占' AS check_name, sku_id,
        sale_qty AS sale, central_qty - reserved_qty AS expect,
        sale_qty - (central_qty - reserved_qty) AS diff
 FROM sku_stock
-HAVING sale_qty <> central_qty - reserved_qty;
+WHERE sale_qty <> central_qty - reserved_qty;   -- 没有 GROUP BY 时不能用 HAVING 引裸列，必须用 WHERE
 
 -- ③ 负数：任何一层出现负数，说明扣减越界（阶段二 B10 的写法能挡住）
 SELECT '③ 出现负数' AS check_name, sku_id, central_qty, sale_qty, reserved_qty, sold_qty
