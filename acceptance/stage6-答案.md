@@ -105,11 +105,11 @@
 
 | 组 | 表 | type | rows |
 |---|---|---|---|
-| 1 坏 | `order_t` | `ALL` | 约 2 万 |
+| 1 坏 | `order_t` | `ALL` | 20184 |
 | 1 好 | `order_t` | `ref` | 1 |
-| 2 坏 | `order_t2` | `ALL` | 约 2 万 |
-| 2 好 | `order_t2` | `range` | 几十 |
-| 3 坏 | `order_t` | **`index`**（不是 `ALL`，见下） | 约 2 万 |
+| 2 坏 | `order_t2` | `index`（覆盖索引全扫，改成 `SELECT *` 才是 `ALL`） | 20184 |
+| 2 好 | `order_t2` | `range` | 67 |
+| 3 坏 | `order_t` | `index`（同上，覆盖索引全扫） | 20184 |
 | 3 好 | `order_t` | `range` | 1 |
 | 4 坏 | `order_t` | `ref` + 无 `Using index` | 4 |
 | 4 好 | `order_t` | `ref` + `Using index` | 4 |

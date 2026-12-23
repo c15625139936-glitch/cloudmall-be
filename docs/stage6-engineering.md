@@ -147,8 +147,8 @@ grep "Pause Young" out/gc-stage6.log | tail -5
 |---|---|---|---|---|
 | 1 坏 | `order_t` | `WHERE order_no = 12345`（字符串列传数字） | `ALL` | 约 2 万 |
 | 1 好 | `order_t` | `WHERE order_no = 'O00012345'` | `ref` | 1 |
-| 2 坏 | **`order_t2`** | `WHERE DATE(created_at) = '2026-03-01'` | `ALL` | 约 2 万 |
-| 2 好 | **`order_t2`** | `WHERE created_at >= ... AND < ...` | `range` | 几十 |
+| 2 坏 | **`order_t2`** | `WHERE DATE(created_at) = '2026-03-01'` | `index` | 约 2 万 |
+| 2 好 | **`order_t2`** | `WHERE created_at >= ... AND < ...` | `range` | 67 |
 | 3 坏 | `order_t` | `WHERE created_at > ...`（复合索引 `(uid, created_at)`） | **`index`** | 约 2 万 |
 | 3 好 | `order_t` | `WHERE uid = 42 AND created_at > ...` | `range` | 1 |
 | 4 坏 | `order_t` | `SELECT *` | `ref` + 无 `Using index` | 4 |
@@ -156,6 +156,8 @@ grep "Pause Young" out/gc-stage6.log | tail -5
 
 > **为什么失效 2 要在另一张表（`order_t2`）上做**：函数包裹必须演示在「`created_at` 有独立索引」的列上；而失效 3（最左前缀）必须演示在「`created_at` 没有独立索引」的同一张表上。放一张表里，两个实验会互相干扰——这是写这段 SQL 时真犯过的错（第一版就是一张表，结果"改成范围"那行也还是全扫）。
 
+> **注意 2 坏 也是 `index` 不是 `ALL`**：`SELECT id` 在 `idx_created` 上同样被覆盖（叶子节点带主键），优化器宁可扫窄索引也不扫表。想看到 `ALL`，把 `SELECT id` 改成 `SELECT *`。**`rows=20184` 才是"没定位"的铁证。**
+>
 > **`type=index` 与 `type=ALL` 的区别**（这是最容易看不懂的一处）：`ALL` 是扫整张**表**，`index` 是扫整个**索引**。索引比表窄、而且 `SELECT id` 的列全在索引里（覆盖），所以优化器选了"扫瘦的索引"而不是"扫胖的表"——**但两者的 `rows` 都是全表行数，等于都没用索引做定位**。判据永远是 `rows`，不是 `type` 有没有出现"index"这个词。同一句 SQL 把 `SELECT id` 换成 `SELECT *`，就会从 `index` 变成 `ALL`。
 
 **判据只有一句：`type` 从 `ALL` 变成 `ref/range`，`rows` 从两万变成个位数。** 别看"有没有用索引"这种模糊说法，看 `EXPLAIN` 的 `rows` 估算值。
