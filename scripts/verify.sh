@@ -640,6 +640,156 @@ stage5() {
 }
 
 # ============================================================
+# 阶段六：工程实践（分支 / 门禁 / JVM / 索引 / 分表）
+# ============================================================
+stage6() {
+  printf '\n══════════════════════════════════════════════════════\n'
+  printf '\033[1m  阶段六：工程实践（雪花ID / uid%%16 分表 / P3C 门禁 / GC / Git 分支）\033[0m\n'
+  printf '══════════════════════════════════════════════════════\n'
+
+  title 1 "交付物"
+  need_file "docs/stage6-engineering.md"
+  need_file "acceptance/stage6-验收.md"
+  need_file "acceptance/stage6-答案.md"
+  need_file "src/main/java/com/cloudmall/stage6/SnowflakeId.java"
+  need_file "src/main/java/com/cloudmall/stage6/ShardRouter.java"
+  need_file "src/main/java/com/cloudmall/stage6/Stage6Main.java"
+  need_file "sql/stage6-explain.sql"
+  need_file "scripts/git-drill.sh"
+
+  title 2 "编译"
+  if ! command -v javac >/dev/null 2>&1; then
+    bad "没有 javac，先装 JDK（brew install openjdk@17）"
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+  rm -rf out
+  mkdir -p out
+  SRC_LIST=$(find src -name '*.java')
+  # shellcheck disable=SC2086
+  if javac -encoding UTF-8 -d out ${SRC_LIST} 2>/tmp/cloudmall_javac.log; then
+    ok "javac 编译通过"
+  else
+    bad "javac 编译失败"
+    tail -5 /tmp/cloudmall_javac.log
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+
+  title 3 "运行（带 -Xms64m -Xmx64m -XX:+UseG1GC）"
+  OUT=$(java -Xms64m -Xmx64m -XX:+UseG1GC -Xlog:gc:file=out/gc-stage6.log -cp out com.cloudmall.stage6.Stage6Main 2>&1)
+  if printf '%s' "${OUT}" | grep -q "阶段六结束"; then
+    ok "Stage6Main 正常跑完"
+  else
+    bad "Stage6Main 未正常结束"
+    printf '%s\n' "${OUT}" | tail -20
+  fi
+
+  title 4 "实验行都在"
+  local ln
+  for ln in "[X0] " "[X1] " "[X2] " "[X3] " "[X4] " "[X5] " "[X6] " "[X7] " "[X8] " "[X9] "; do
+    if printf '%s' "${OUT}" | grep -qF "${ln}"; then
+      ok "有 ${ln}"
+    else
+      bad "缺 ${ln}"
+    fi
+  done
+
+  title 5 "关键数字对不对"
+  if printf '%s' "${OUT}" | grep -qF "seq 最大值=4095"; then
+    ok "X2 单毫秒序列用到 4095"
+  else
+    bad "X2 序列上限不对"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "重复=0"; then
+    ok "X2 4100 个 ID 无重复"
+  else
+    bad "X2 出现重复 ID"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "1001->order_09"; then
+    ok "X4 uid=1001 路由到 order_09"
+  else
+    bad "X4 分片路由不对"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "命中=OK"; then
+    ok "X6 基因法反解分片命中"
+  else
+    bad "X6 基因法失效"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "6250~6250"; then
+    ok "X7 十万 uid 分布均匀"
+  else
+    bad "X7 分布不均（或样本被改）"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "命中 5 条"; then
+    ok "X8 P3C-lite 五条规则全命中"
+  else
+    bad "X8 门禁扫描没命中"
+  fi
+
+  title 6 "GC 日志"
+  if [ -f "out/gc-stage6.log" ]; then
+    ok "存在 out/gc-stage6.log"
+    if grep -q "Pause Young" "out/gc-stage6.log"; then
+      ok "GC 日志含 Pause Young（真实停顿行）"
+    else
+      bad "GC 日志里没有 Pause Young"
+    fi
+  else
+    bad "缺少 out/gc-stage6.log（java 参数没传对？）"
+  fi
+
+  title 7 "Git 分支演练"
+  GOUT=$(bash scripts/git-drill.sh 2>&1)
+  local g
+  for g in "[G1] " "[G2] " "[G3] " "[G4] " "[G5] " "[G6] " "merge-base --is-ancestor"; do
+    if printf '%s' "${GOUT}" | grep -qF "${g}"; then
+      ok "演练输出含 ${g}"
+    else
+      bad "演练输出缺 ${g}"
+    fi
+  done
+  if printf '%s' "${GOUT}" | grep -qF "回并后：release/1.0 包含 hotfix"; then
+    ok "G6 hotfix 已回并 release"
+  else
+    bad "G6 回并失败（hotfix 没进 release）"
+  fi
+
+  title 8 "SQL 与手册覆盖"
+  local kw
+  for kw in "分支" "门禁" "GC" "索引" "分表" "雪花" "最左前缀" "选择性" "基因法" "断言"; do
+    if grep -q "${kw}" "docs/stage6-engineering.md" 2>/dev/null; then
+      ok "手册覆盖「${kw}」"
+    else
+      bad "手册缺「${kw}」"
+    fi
+  done
+  local sq
+  for sq in "EXPLAIN" "cte_max_recursion_depth" "order_15" "selectivity" "pay_amount" "settle - reversed"; do
+    if grep -q "${sq}" "sql/stage6-explain.sql" 2>/dev/null; then
+      ok "SQL 含「${sq}」"
+    else
+      bad "SQL 缺「${sq}」"
+    fi
+  done
+
+  title 9 "验收单与答案"
+  local grp
+  for grp in "A 组" "B 组" "C 组"; do
+    if grep -q "${grp}" "acceptance/stage6-验收.md" 2>/dev/null; then
+      ok "验收单含「${grp}」"
+    else
+      bad "验收单缺「${grp}」"
+    fi
+  done
+  if grep -q "4095" "acceptance/stage6-答案.md" 2>/dev/null && grep -q "6250" "acceptance/stage6-答案.md" 2>/dev/null; then
+    ok "答案含关键数字（4095 / 6250）"
+  else
+    bad "答案缺 X2/X7 的关键数字"
+  fi
+}
+
+# ============================================================
 # 主流程
 # ============================================================
 TARGET="${1:-stage1}"
@@ -660,15 +810,19 @@ case "${TARGET}" in
   stage5)
     stage5
     ;;
+  stage6)
+    stage6
+    ;;
   all)
     stage1
     stage2
     stage3
     stage4
     stage5
+    stage6
     ;;
   *)
-    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|stage3|stage4|stage5|all]\n' "${TARGET}"
+    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|stage3|stage4|stage5|stage6|all]\n' "${TARGET}"
     exit 1
     ;;
 esac

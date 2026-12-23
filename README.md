@@ -42,7 +42,7 @@
 | 三 | 商品域 + 三层库存：SPU/SKU、销售/中央/仓库库存、预占→扣减→释放、幽灵占用与 TTL 扫描、并发预占、调拨、四条对账 SQL | 2.2 商品域 / 库存管理 | **0 元** | ✅ 已交付 |
 | 四 | 交易·资金·履约·促销：幂等提交、支付回调重放、订单状态机（白名单）、分账三快照、拼团口径 222、履约四模式路由、促销 Action/Condition/Scope + 最大余数法分摊 | 2.2 交易域/资金域/履约域/促销模型 | **0 元** | ✅ 已交付 |
 | 五 | 服务治理：mini-Eureka（注册 / 30s 续约 / 90s=3×30s 剔除 / 85% 自我保护 / 客户端缓存 120s 尾巴）+ 熔断三态（CLOSED→OPEN→HALF_OPEN + 探针 + 降级）；注入时钟，不真等 90 秒 | 1.1 Eureka / Hystrix | **0 元** | ✅ 已交付 |
-| 六 | 工程实践：Git 分支策略实操（feature/release/hotfix）、P3C + CheckStyle 门禁、JVM 参数与 GC 日志、EXPLAIN 索引失效、uid%16 分表 + 雪花 ID；毕业＝把 PM 侧 28 条断言跑成后端集成测试 | 3.1–3.3 | 0 元 | ⏳ |
+| 六 | 工程实践：Git 三分支实操（feature/release/hotfix + 回并校验）、P3C-lite 五条门禁、GC 日志实测、EXPLAIN 四种索引失效、`uid%16` 分表 + 雪花 ID + 基因法、断言 SQL | 3.1–3.3 | **0 元** | ✅ 已交付 |
 
 **全程 0 元。** 理由见下。
 
@@ -83,7 +83,16 @@ bash scripts/run.sh stage4
 # 阶段五：注册/续约/剔除/自我保护 + 熔断三态（注入时钟，不用真等 90 秒）
 bash scripts/run.sh stage5
 
-# 一键跑全部 + 自动校验（阶段一 39 / 二 38 / 三 45 / 四 41 / 五 42，all 共 205 项）
+# 阶段六：雪花ID / uid%16 分表 / 基因法 / P3C-lite / GC 实测（带 JVM 参数）
+bash scripts/run.sh stage6
+
+# 阶段六配套：Git 分支演练（在 .tmp/git-drill 里建独立仓库，不碰主仓库）
+bash scripts/git-drill.sh
+
+# 阶段六配套：索引失效 + 16 张分表 + 断言 SQL（需要本机 MySQL）
+# mysql -u root < sql/stage6-explain.sql
+
+# 一键跑全部 + 自动校验（一 39 / 二 38 / 三 45 / 四 41 / 五 42 / 六 56，all 共 261 项）
 bash scripts/run.sh all
 bash scripts/verify.sh all
 ```
@@ -102,7 +111,8 @@ cloudmall-be/
 │   ├── stage2-spring-tx.md        # 阶段二：容器 8 步 / 代理事务 / 隔离级别四组实测
 │   ├── stage3-product-stock.md    # 阶段三：SPU/SKU / 三层库存 / 两条不变量 / 幽灵占用
 │   ├── stage4-trade-fund-fulfill-promo.md  # 阶段四：幂等 / 状态机 / 分账 / 履约 / 促销
-│   └── stage5-registry-circuitbreaker.md   # 阶段五：注册中心 / 自我保护 / 熔断三态
+│   ├── stage5-registry-circuitbreaker.md   # 阶段五：注册中心 / 自我保护 / 熔断三态
+│   └── stage6-engineering.md      # 阶段六：分支 / 门禁 / GC / 索引 / 分表
 ├── src/main/java/com/cloudmall/
 │   ├── stage1/
 │   │   ├── SkuStock.java          # 四种库存实现：朴素 / 放大窗口 / CAS / 全局锁 / 分段锁
@@ -124,10 +134,14 @@ cloudmall-be/
 │   │   ├── FulfillmentRouter.java # 履约四模式（由近到远逐级退化）
 │   │   ├── Promotion.java         # Action/Condition/Scope + 最大余数法分摊
 │   │   └── Stage4Main.java        # 跑完 P0–P8
-│   └── stage5/
-│       ├── MiniRegistry.java      # 注册/续约/90s剔除/85%自我保护/客户端缓存
-│       ├── CircuitBreaker.java    # 三态熔断 + 探针 + 计时复位
-│       └── Stage5Main.java        # 跑完 R0–R10
+│   ├── stage5/
+│   │   ├── MiniRegistry.java      # 注册/续约/90s剔除/85%自我保护/客户端缓存
+│   │   ├── CircuitBreaker.java    # 三态熔断 + 探针 + 计时复位
+│   │   └── Stage5Main.java        # 跑完 R0–R10
+│   └── stage6/
+│       ├── SnowflakeId.java       # 41/5/5/12 位 + 时钟回拨处理
+│       ├── ShardRouter.java       # uid%16 路由 + 基因法
+│       └── Stage6Main.java        # 跑完 X0–X9
 ├── sql/
 │   ├── stage2-isolation.sql       # 隔离级别实验的建库建表（四组实验看手册 §8）
 │   └── stage3-stock.sql           # 三层库存表 + 四条对账 SQL（故意造了两条坏数据）
@@ -136,7 +150,8 @@ cloudmall-be/
 │   ├── stage2-验收.md  stage2-答案.md
 │   ├── stage3-验收.md  stage3-答案.md
 │   ├── stage4-验收.md  stage4-答案.md
-│   └── stage5-验收.md  stage5-答案.md
+│   ├── stage5-验收.md  stage5-答案.md
+│   └── stage6-验收.md  stage6-答案.md
 ├── scripts/
 │   ├── run.sh                     # 一键编译 + 运行（stage1|stage2|all）
 │   └── verify.sh                  # 自动校验（bash 3.2 兼容）
