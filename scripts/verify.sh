@@ -518,6 +518,128 @@ stage4() {
 }
 
 # ============================================================
+# 阶段五：服务治理（注册发现 + 熔断降级）
+# ============================================================
+stage5() {
+  printf '\n══════════════════════════════════════════════════════\n'
+  printf '\033[1m  阶段五：服务治理（30s续约 / 90s剔除 / 自我保护 / 客户端缓存 / 熔断三态）\033[0m\n'
+  printf '══════════════════════════════════════════════════════\n'
+
+  title 1 "交付物"
+  need_file "docs/stage5-registry-circuitbreaker.md"
+  need_file "acceptance/stage5-验收.md"
+  need_file "acceptance/stage5-答案.md"
+  need_file "src/main/java/com/cloudmall/stage5/MiniRegistry.java"
+  need_file "src/main/java/com/cloudmall/stage5/CircuitBreaker.java"
+  need_file "src/main/java/com/cloudmall/stage5/Stage5Main.java"
+
+  title 2 "编译"
+  if ! command -v javac >/dev/null 2>&1; then
+    bad "没有 javac，先装 JDK（brew install openjdk@17）"
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+  rm -rf out
+  mkdir -p out
+  SRC_LIST=$(find src -name '*.java')
+  # shellcheck disable=SC2086
+  if javac -encoding UTF-8 -d out ${SRC_LIST} 2>/tmp/cloudmall_javac.log; then
+    ok "javac 编译通过"
+  else
+    bad "javac 编译失败"
+    tail -5 /tmp/cloudmall_javac.log
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+
+  title 3 "运行"
+  OUT=$(java -cp out com.cloudmall.stage5.Stage5Main 2>&1)
+  if printf '%s' "${OUT}" | grep -q "阶段五结束"; then
+    ok "Stage5Main 正常跑完"
+  else
+    bad "Stage5Main 未正常结束"
+    printf '%s\n' "${OUT}" | tail -20
+  fi
+
+  title 4 "实验行都在"
+  local ln
+  for ln in "[R0] " "[R1] " "[R2] " "[R3] " "[R4] " "[R5] " "[R6] " "[R7] " "[R8] " "[R9] " "[R10] "; do
+    if printf '%s' "${OUT}" | grep -qF "${ln}"; then
+      ok "有 ${ln}"
+    else
+      bad "缺 ${ln}"
+    fi
+  done
+
+  title 5 "关键数字对不对"
+  if printf '%s' "${OUT}" | grep -qF "距上次续约=91s"; then
+    ok "R4 剔除发生在 91s（不是 30s/60s）"
+  else
+    bad "R4 剔除时刻不对 —— 90s 阈值或时间轴被改坏"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "自我保护=ON"; then
+    ok "R5 自我保护触发"
+  else
+    bad "R5 自我保护没触发（比例判据坏了）"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "比例=0.50"; then
+    ok "R5 心跳比例 0.50 < 0.85"
+  else
+    bad "R5 心跳比例不对"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "本应剔除=2"; then
+    ok "R5 本应剔除 2 个、实际 0 个"
+  else
+    bad "R5 没有体现「该剔但没剔」"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "最坏 120s"; then
+    ok "R7 下线到停流量 120s（90+30）"
+  else
+    bad "R7 缓存尾巴没算出来"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "0 次新增"; then
+    ok "R8 熔断期间下游调用 0 次新增"
+  else
+    bad "R8 熔断没做到「根本不发」"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "探针成功->CLOSED"; then
+    ok "R9 半开探针成功回 CLOSED"
+  else
+    bad "R9 半开恢复失败"
+  fi
+  if printf '%s' "${OUT}" | grep -qF "重新计时"; then
+    ok "R10 探针失败回 OPEN 且复位计时"
+  else
+    bad "R10 计时没复位（会退化成每秒探一次）"
+  fi
+
+  title 6 "手册覆盖"
+  local kw
+  for kw in "注册中心" "续约" "剔除" "自我保护" "租约" "客户端缓存" "熔断" "半开" "探针" "fallback" "雪崩"; do
+    if grep -q "${kw}" "docs/stage5-registry-circuitbreaker.md" 2>/dev/null; then
+      ok "手册覆盖「${kw}」"
+    else
+      bad "手册缺「${kw}」"
+    fi
+  done
+
+  title 7 "验收单与答案"
+  local grp
+  for grp in "A 组" "B 组" "C 组"; do
+    if grep -q "${grp}" "acceptance/stage5-验收.md" 2>/dev/null; then
+      ok "验收单含「${grp}」"
+    else
+      bad "验收单缺「${grp}」"
+    fi
+  done
+  if grep -q "91" "acceptance/stage5-答案.md" 2>/dev/null && grep -q "120" "acceptance/stage5-答案.md" 2>/dev/null; then
+    ok "答案含关键数字（91 / 120）"
+  else
+    bad "答案缺 R4/R7 的关键数字"
+  fi
+}
+
+# ============================================================
 # 主流程
 # ============================================================
 TARGET="${1:-stage1}"
@@ -535,14 +657,18 @@ case "${TARGET}" in
   stage4)
     stage4
     ;;
+  stage5)
+    stage5
+    ;;
   all)
     stage1
     stage2
     stage3
     stage4
+    stage5
     ;;
   *)
-    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|stage3|stage4|all]\n' "${TARGET}"
+    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|stage3|stage4|stage5|all]\n' "${TARGET}"
     exit 1
     ;;
 esac
