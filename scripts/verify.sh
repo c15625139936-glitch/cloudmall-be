@@ -269,6 +269,130 @@ stage2() {
 }
 
 # ============================================================
+# 阶段三：商品域与三层库存
+# ============================================================
+stage3() {
+  printf '\n══════════════════════════════════════════════════════\n'
+  printf '\033[1m  阶段三：商品域与三层库存（SPU/SKU / 预占扣减释放 / 守恒 / 幽灵占用 / 调拨）\033[0m\n'
+  printf '══════════════════════════════════════════════════════\n'
+
+  title 1 "交付物"
+  need_file "docs/stage3-product-stock.md"
+  need_file "acceptance/stage3-验收.md"
+  need_file "acceptance/stage3-答案.md"
+  need_file "sql/stage3-stock.sql"
+  need_file "src/main/java/com/cloudmall/stage3/Sku.java"
+  need_file "src/main/java/com/cloudmall/stage3/StockLedger.java"
+  need_file "src/main/java/com/cloudmall/stage3/Stage3Main.java"
+
+  title 2 "编译"
+  if ! command -v javac >/dev/null 2>&1; then
+    bad "没有 javac，先装 JDK（brew install openjdk@17）"
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+  rm -rf out
+  mkdir -p out
+  SRC_LIST=$(find src -name '*.java')
+  # shellcheck disable=SC2086
+  if javac -encoding UTF-8 -d out ${SRC_LIST} 2>/tmp/cloudmall_javac.log; then
+    ok "javac 编译通过"
+  else
+    bad "javac 编译失败"
+    tail -5 /tmp/cloudmall_javac.log
+    printf '\n  \033[31m未通过：%s 项通过，%s 项失败\033[0m\n\n' "${PASS}" "${FAIL}"
+    exit 1
+  fi
+
+  title 3 "运行"
+  OUT=$(java -cp out com.cloudmall.stage3.Stage3Main 2>&1)
+  if printf '%s' "${OUT}" | grep -q "阶段三结束"; then
+    ok "Stage3Main 正常跑完"
+  else
+    bad "Stage3Main 未正常结束"
+    printf '%s\n' "${OUT}" | tail -20
+  fi
+
+  title 4 "实验行都在"
+  has "T0 环境行" "[T0]"
+  has "T1 SPU/SKU" "[T1]"
+  has "T2 初始三层" "[T2]"
+  has "T3 预占" "[T3]"
+  has "T4 支付扣减" "[T4]"
+  has "T5 取消释放" "[T5]"
+  has "T6 幽灵占用" "[T6]"
+  has "T7 超时扫描" "[T7]"
+  has "T8 并发预占" "[T8]"
+  has "T9 调拨" "[T9]"
+
+  title 5 "关键数字对不对"
+  if printf '%s' "${OUT}" | grep "\[T4\]" | grep -q "中央=98 可售=98 预占=0 已售=2"; then
+    ok "T4 支付后 可售=98（没有双重扣减成 96）"
+  else
+    bad "T4 可售不对：应为 98，若是 96 说明支付时又减了一次 sale"
+  fi
+  if printf '%s' "${OUT}" | grep "\[T6\]" | grep -q "可售=93"; then
+    ok "T6 幽灵占用后可售=93 且守恒仍 OK"
+  else
+    bad "T6 数字不对：应为 可售=93 预占=5"
+  fi
+  if printf '%s' "${OUT}" | grep "\[T7\]" | grep -q "释放=5 件"; then
+    ok "T7 超时扫描释放 5 件"
+  else
+    bad "T7 没释放 5 件"
+  fi
+  if printf '%s' "${OUT}" | grep "\[T8\]" | grep -q "成功=50 失败=50"; then
+    ok "T8 100 线程抢 50 件 → 50/50（reserve 原子）"
+  else
+    bad "T8 不是 50/50 —— 预占有竞态"
+  fi
+  if printf '%s' "${OUT}" | grep "\[T9\]" | grep -q "中央=98 可售=98"; then
+    ok "T9 调拨不改总量（中央仍 98）"
+  else
+    bad "T9 调拨把中央改了 —— I1 会被破"
+  fi
+  if ! printf '%s' "${OUT}" | grep -q "守恒=BROKEN"; then
+    ok "全程没有出现 守恒=BROKEN"
+  else
+    bad "出现 守恒=BROKEN —— 有一步漏改字段"
+  fi
+
+  title 6 "手册覆盖"
+  local kw
+  for kw in "SPU" "SKU" "三层库存" "不变量" "预占" "扣减" "释放" "幽灵占用" "调拨" "TTL"; do
+    if grep -q "${kw}" "docs/stage3-product-stock.md" 2>/dev/null; then
+      ok "手册覆盖「${kw}」"
+    else
+      bad "手册缺「${kw}」"
+    fi
+  done
+
+  title 7 "对账 SQL"
+  for kw in "central_qty" "sale_qty" "reserved_qty" "wh_stock" "stock_reservation" "RESERVED"; do
+    if grep -q "${kw}" "sql/stage3-stock.sql" 2>/dev/null; then
+      ok "SQL 含「${kw}」"
+    else
+      bad "SQL 缺「${kw}」"
+    fi
+  done
+
+  title 8 "验收单与答案"
+  local grp
+  for grp in "A 组" "B 组" "C 组"; do
+    if grep -q "${grp}" "acceptance/stage3-验收.md" 2>/dev/null; then
+      ok "验收单含「${grp}」"
+    else
+      bad "验收单缺「${grp}」"
+    fi
+  done
+  if grep -q "90" "acceptance/stage3-答案.md" 2>/dev/null && grep -q "98" "acceptance/stage3-答案.md" 2>/dev/null; then
+    ok "答案含 A2 关键数字（90 / 98）"
+  else
+    bad "答案缺 A2 结论"
+  fi
+}
+
+# ============================================================
 # 主流程
 # ============================================================
 TARGET="${1:-stage1}"
@@ -280,12 +404,16 @@ case "${TARGET}" in
   stage2)
     stage2
     ;;
+  stage3)
+    stage3
+    ;;
   all)
     stage1
     stage2
+    stage3
     ;;
   *)
-    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|all]\n' "${TARGET}"
+    printf '未知参数: %s\n用法: bash scripts/verify.sh [stage1|stage2|stage3|all]\n' "${TARGET}"
     exit 1
     ;;
 esac
