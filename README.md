@@ -92,6 +92,12 @@ bash scripts/git-drill.sh
 # 阶段六配套：索引失效 + 16 张分表 + 断言 SQL（需要本机 MySQL）
 # mysql -u root < sql/stage6-explain.sql
 
+# ★ 毕业作业：PM 侧 28 条验收断言 → 可执行 SQL（19 处埋雷，跑完对照期望）
+# mysql -u root < sql/stage6-assertions.sql
+
+# ★ 结业总结报告：六阶段原理串讲 + 关键数字总表 + 翻车记录 + 边界
+# docs/00-project-review.md
+
 # 一键跑全部 + 自动校验（一 39 / 二 38 / 三 45 / 四 41 / 五 42 / 六 56，all 共 261 项）
 bash scripts/run.sh all
 bash scripts/verify.sh all
@@ -107,6 +113,7 @@ bash scripts/verify.sh all
 cloudmall-be/
 ├── docs/
 │   ├── 00-api-contract.md         # ★ 三方接口契约（PM / 前端 / 后端唯一凭据）
+│   ├── 00-project-review.md       # ★ 结业总结报告（六阶段原理串讲 / 数字总表 / 边界）
 │   ├── stage1-concurrency.md      # 阶段一：并发与线程池（含全部实测数字与原理）
 │   ├── stage2-spring-tx.md        # 阶段二：容器 8 步 / 代理事务 / 隔离级别四组实测
 │   ├── stage3-product-stock.md    # 阶段三：SPU/SKU / 三层库存 / 两条不变量 / 幽灵占用
@@ -144,7 +151,9 @@ cloudmall-be/
 │       └── Stage6Main.java        # 跑完 X0–X9
 ├── sql/
 │   ├── stage2-isolation.sql       # 隔离级别实验的建库建表（四组实验看手册 §8）
-│   └── stage3-stock.sql           # 三层库存表 + 四条对账 SQL（故意造了两条坏数据）
+│   ├── stage3-stock.sql           # 三层库存表 + 四条对账 SQL（故意造了两条坏数据）
+│   ├── stage6-explain.sql         # 索引四种失效 + 16 分表 + 3 条断言（cloudmall_perf）
+│   └── stage6-assertions.sql      # ★ PM 侧 28 条断言 → 可执行 SQL（19 处埋雷）
 ├── acceptance/
 │   ├── stage1-验收.md  stage1-答案.md
 │   ├── stage2-验收.md  stage2-答案.md
