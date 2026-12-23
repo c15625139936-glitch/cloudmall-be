@@ -62,6 +62,7 @@ public final class SkuStock {
         public boolean deduct() {
             if (stock > 0) {
                 Thread.yield();          // ← 唯一的区别：把 CPU 让出去，别的线程就能插进来
+                Thread.yield();          // 让两次：核越多、调度越快，一次不够就把窗口再放大
                 stock = stock - 1;
                 sold++;
                 return true;

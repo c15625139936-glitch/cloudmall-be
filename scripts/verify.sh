@@ -104,6 +104,12 @@ stage1() {
     bad "E1y 没复现超卖 —— 环境异常或实现被改了"
   fi
 
+  if printf '%s' "${OUT}" | grep "\[E1y\]" | grep -q "rounds="; then
+    ok "E1y 多轮重试机制在位（rounds=k 诚实交代第几轮命中）"
+  else
+    bad "E1y 缺 rounds= —— 单轮跑不中就会误判环境异常"
+  fi
+
   has "E2 CAS 不超卖" "[E2] AtomicInteger CAS        sold=100 left=0 oversold=NO"
 
   if printf '%s' "${OUT}" | grep "\[E5\]" | grep -q "接受=18 拒绝=82"; then

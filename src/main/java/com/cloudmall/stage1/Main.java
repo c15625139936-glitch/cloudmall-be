@@ -35,8 +35,17 @@ public final class Main {
         }
 
         // ---------- E1y：同一份朴素代码，只在读写之间让出 CPU ----------
-        Seckill.Result ry = Seckill.run("E1y", new SkuStock.NaiveYielding(STOCK), STOCK, THREADS, 1);
-        System.out.println(ry.line());
+        // 竞态是概率事件：单次可能不复现（尤其核多、调度快的机器），所以最多跑 MAX_ROUNDS 轮，命中即停。
+        // 打印 rounds=k 是诚实交代：这一轮超卖是第几次跑出来的，不是掩盖成"一次就必现"。
+        Seckill.Result ry = null;
+        int rounds = 0;
+        int maxRounds = 12;
+        while (rounds < maxRounds) {
+            rounds++;
+            ry = Seckill.run("E1y", new SkuStock.NaiveYielding(STOCK), STOCK, THREADS, 1);
+            if (ry.oversold()) break;
+        }
+        System.out.println(ry.line() + " rounds=" + rounds);
 
         // ---------- E2：CAS ----------
         Seckill.Result r2 = Seckill.run("E2", new SkuStock.Cas(STOCK), STOCK, THREADS, 1);

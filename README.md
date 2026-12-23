@@ -74,7 +74,7 @@ bash scripts/run.sh stage1
 # 阶段二：mini-IoC 8 步 + 事务代理 + 隔离级别清单
 bash scripts/run.sh stage2
 
-# 一键跑全部 + 自动校验（37/38 项分组，all 共 76 项）
+# 一键跑全部 + 自动校验（阶段一 39 项 / 阶段二 38 项，all 共 77 项）
 bash scripts/run.sh all
 bash scripts/verify.sh all
 ```
